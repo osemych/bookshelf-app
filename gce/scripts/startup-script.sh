@@ -19,6 +19,11 @@
 # Debian 11 (as Debian 9 has reached its LTS support) and Python 3.x installation
 # Optimized deployment time by removing man-db package as it's update takes 
 # lng time during apt update and apt install
+#
+# Updated in 2026 for Debian 12 / Python 3.11: Ops Agent instead of the legacy
+# google-fluentd Logging agent, code is cloned from GitHub instead of Cloud
+# Source Repositories (closed to new customers since June 2024), python3 -m venv
+# instead of pip-installed virtualenv (Debian 12 does not allow system pip).
 
 # [START startup]
 set -v
@@ -26,11 +31,15 @@ set -v
 # Talk to the metadata server to get the project id
 PROJECTID=$(curl -s "http://metadata.google.internal/computeMetadata/v1/project/project-id" -H "Metadata-Flavor: Google")
 
-# Install logging monitor. The monitor will automatically pickup logs sent to
-# syslog.
+# Git repository and branch with the application code. deploy.sh passes them
+# as instance metadata (repo-url, repo-branch).
+REPO_URL=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/repo-url" -H "Metadata-Flavor: Google")
+REPO_BRANCH=$(curl -sf "http://metadata.google.internal/computeMetadata/v1/instance/attributes/repo-branch" -H "Metadata-Flavor: Google" || echo steps)
+
+# Install the Ops Agent. It picks up the application logs from syslog.
 # [START logging]
-curl -s "https://storage.googleapis.com/signals-agents/logging/google-fluentd-install.sh" | bash
-service google-fluentd restart &
+curl -sSO https://dl.google.com/cloudagents/add-google-cloud-ops-agent-repo.sh
+bash add-google-cloud-ops-agent-repo.sh --also-install
 # [END logging]
 
 # Remove man-db to optimize apt update and apt install execution times
@@ -38,24 +47,20 @@ apt-get remove -y --purge man-db
 # Install dependencies from apt
 apt-get update
 apt-get install -yq \
-    git build-essential supervisor python3 python3-dev python3-pip libffi-dev \
-    libssl-dev
+    git build-essential supervisor python3 python3-dev python3-venv libffi-dev \
+    libssl-dev rsyslog
 
 # Create a pythonapp user. The application will run as this user.
 useradd -m -d /home/pythonapp pythonapp
 
-# pip from apt is out of date, so make it update itself and install virtualenv.
-pip install --upgrade pip virtualenv
-
-# Get the source code from the Google Cloud Repository
+# Get the source code from GitHub (the repository must be public).
 # git requires $HOME and it's not set during the startup script.
 export HOME=/root
-git config --global credential.helper gcloud.sh
-git clone https://source.developers.google.com/p/$PROJECTID/r/[YOUR_REPO_NAME] /opt/app
+git clone -b "$REPO_BRANCH" "$REPO_URL" /opt/app
 
-# Install app dependencies
-virtualenv -p python3 /opt/app/gce/env
-source /opt/app/gce/env/bin/activate
+# Install app dependencies into a virtual environment
+python3 -m venv /opt/app/gce/env
+/opt/app/gce/env/bin/pip install --upgrade pip
 /opt/app/gce/env/bin/pip install -r /opt/app/gce/requirements.txt
 
 # Make sure the pythonapp user owns the application code
