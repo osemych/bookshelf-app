@@ -17,15 +17,24 @@
 #
 # This file has been modified by Oleksandr Semych to add support for
 # Debian 11 as Debian 9 has reached its LTS support
+#
+# Updated in 2026: Debian 12 (Debian 11 images reached end of support on
+# Compute Engine on August 31, 2026), e2-small instead of the legacy f1-micro,
+# global health checks instead of legacy HTTP health checks, and the GitHub
+# repository passed to the startup script as instance metadata.
 
 set -ex
+
+# Public GitHub repository and branch that the VMs clone the application from.
+REPO_URL=${REPO_URL:-https://github.com/[YOUR_GITHUB_USER]/bookshelf-app.git}
+REPO_BRANCH=${REPO_BRANCH:-steps}
 
 ZONE=us-central1-f
 
 GROUP=frontend-group
 TEMPLATE=$GROUP-tmpl
-MACHINE_TYPE=f1-micro
-IMAGE_FAMILY=debian-11
+MACHINE_TYPE=e2-small
+IMAGE_FAMILY=debian-12
 IMAGE_PROJECT=debian-cloud
 STARTUP_SCRIPT=startup-script.sh
 SCOPES="userinfo-email,cloud-platform"
@@ -52,6 +61,7 @@ gcloud compute instance-templates create $TEMPLATE \
   --machine-type $MACHINE_TYPE \
   --scopes $SCOPES \
   --metadata-from-file startup-script=$STARTUP_SCRIPT \
+  --metadata repo-url=$REPO_URL,repo-branch=$REPO_BRANCH \
   --tags $TAGS
 # [END create_template]
 
@@ -94,7 +104,7 @@ gcloud compute instance-groups managed set-named-ports \
 # Note that health checks will not cause the load balancer to shutdown any instances.
 
 # [START create_health_check]
-gcloud compute http-health-checks create ah-health-check \
+gcloud compute health-checks create http ah-health-check \
   --request-path /_ah/health \
   --port 8080
 # [END create_health_check]
@@ -104,7 +114,9 @@ gcloud compute http-health-checks create ah-health-check \
 
 # [START create_backend_service]
 gcloud compute backend-services create $SERVICE \
-  --http-health-checks ah-health-check \
+  --protocol HTTP \
+  --port-name http \
+  --health-checks ah-health-check \
   --global
 # [END create_backend_service]
 

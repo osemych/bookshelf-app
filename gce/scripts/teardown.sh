@@ -32,7 +32,7 @@ gcloud compute url-maps delete $SERVICE-map --quiet
 
 gcloud compute backend-services delete $SERVICE --global --quiet
 
-gcloud compute http-health-checks delete ah-health-check --quiet
+gcloud compute health-checks delete ah-health-check --quiet
 
 gcloud compute instance-groups managed delete $GROUP --quiet
 
